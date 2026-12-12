@@ -4,11 +4,5 @@
     "api/**/*.py": {
       "excludeFiles": "{runtime/**,tests/**,examples/**,reports/**,Pronunciation_Scoring.ipynb,*.egg-info/**,**/*.egg-info/**}"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
-  ]
+  }
 }
