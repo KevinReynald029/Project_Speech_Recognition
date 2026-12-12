@@ -160,7 +160,7 @@ class Settings:
     levels_path: Path = PROJECT_ROOT / "handoff" / "levels.json"
     asr_model_path: Path = PROJECT_ROOT / "models" / "asr" / "vosk-model-small-en-us-0.15"
     calibrator_path: Path = PROJECT_ROOT / "models" / "calibrator.json"
-    kaldi_config_path: Path = PROJECT_ROOT / "config" / "kaldi.native.json"
+    kaldi_config_path: Path = PROJECT_ROOT / "config" / "kaldi.native.local.json"
     normalize_audio: bool = True
     cors_origins: tuple[str, ...] = (
         "http://localhost:3000",
