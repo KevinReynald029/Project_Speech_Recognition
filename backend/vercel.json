@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/**/*.py": {
-      "excludeFiles": "{runtime/**,tests/**,examples/**,reports/**,Pronunciation_Scoring.ipynb,*.egg-info/**,**/*.egg-info/**}"
+      "excludeFiles": "{tests/**,examples/**,reports/**,Pronunciation_Scoring.ipynb,*.egg-info/**,**/*.egg-info/**}"
     }
   }
 }
