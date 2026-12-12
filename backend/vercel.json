@@ -1,0 +1,13 @@
+{
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.py"
+    }
+  ],
+  "functions": {
+    "api/index.py": {
+      "excludeFiles": "{.venv/**,.cache/**,runtime/**,models/**,tests/**,reports/**,examples/**,handoff/**,**/*.ipynb}"
+    }
+  }
+}
