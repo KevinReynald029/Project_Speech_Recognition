@@ -1,13 +1,8 @@
 {
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index.py"
-    }
-  ],
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/index.py": {
-      "excludeFiles": "{.venv/**,.cache/**,runtime/**,models/**,tests/**,reports/**,examples/**,handoff/**,**/*.ipynb}"
+    "api/**/*.py": {
+      "excludeFiles": "{runtime/**,tests/**,examples/**,reports/**,Pronunciation_Scoring.ipynb,*.egg-info/**,**/*.egg-info/**}"
     }
   }
 }
