@@ -28,6 +28,15 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
   const canvasRightRef = useRef<HTMLCanvasElement | null>(null);
   const animationFrameRef = useRef<number | null>(null);
 
+  // Drop the cached player when a new recording replaces the old one
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setIsPlayingAudio(false);
+    };
+  }, [audioBlobUrl]);
+
   // Timer logic
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;

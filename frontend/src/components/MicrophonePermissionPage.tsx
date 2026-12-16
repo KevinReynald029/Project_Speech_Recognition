@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { requestMicrophone } from '../utils/pcmRecorder';
 
 interface MicrophonePermissionPageProps {
   onAllow: () => void;
@@ -98,8 +99,17 @@ export const MicrophonePermissionPage: React.FC<MicrophonePermissionPageProps> =
     };
   }, []);
 
-  const handleAllowClick = () => {
-    onAllow();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleAllowClick = async () => {
+    setError(null);
+    try {
+      const stream = await requestMicrophone();
+      stream.getTracks().forEach((t) => t.stop());
+      onAllow();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the microphone.');
+    }
   };
 
   return (
@@ -131,6 +141,10 @@ export const MicrophonePermissionPage: React.FC<MicrophonePermissionPageProps> =
             PitchPerfect needs access to your microphone to listen to your speech and analyze your pronunciation.
           </p>
         </div>
+
+        {error && (
+          <p role="alert" className="text-sm font-bold text-[#ff4b4b] px-4">{error}</p>
+        )}
 
         {/* Single Action Button: Allow */}
         <div className="w-full flex justify-center pt-1">
