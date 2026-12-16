@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Header } from './components/Header';
 import { MicrophonePermissionPage } from './components/MicrophonePermissionPage';
+import { DifficultySelectionPage, DifficultyLevel } from './components/DifficultySelectionPage';
 import { SentenceOptionPage } from './components/SentenceOptionPage';
 import { PracticeSection } from './components/PracticeSection';
 import { ResultSection } from './components/ResultSection';
@@ -11,6 +12,18 @@ import { startPcmRecording, pcm16ToWavBlob, PcmRecording, TARGET_SAMPLE_RATE } f
 
 const MAX_RECORDING_SECONDS = 30; // backend hard limit is 60 s; sentences are at most 10 words
 const MIN_RECORDING_SECONDS = 0.5;
+const COMPLETED_STORAGE_KEY = 'pitchperfect_completed_sentences';
+
+function loadCompletedSentenceIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COMPLETED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((id): id is string => typeof id === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
 
 function friendlyError(error: unknown): string {
   if (error instanceof PracticeError) {
@@ -38,12 +51,14 @@ export default function App() {
   const [currentSentenceId, setCurrentSentenceId] = useState<string | null>(null);
   const [resultSentence, setResultSentence] = useState<PracticeSentence | null>(null);
   const [resultNotes, setResultNotes] = useState<string[]>([]);
-  const [currentView, setCurrentView] = useState<'permission' | 'sentences' | 'practice' | 'results'>('permission');
+  const [currentView, setCurrentView] = useState<'permission' | 'difficulty' | 'sentences' | 'practice' | 'results'>('permission');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel | null>(null);
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcript, setTranscript] = useState<string>('');
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const [recordedDuration, setRecordedDuration] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [completedSentenceIds, setCompletedSentenceIds] = useState<Set<string>>(() => loadCompletedSentenceIds());
 
   const currentSentence = sentences.find((s) => s.id === currentSentenceId) ?? null;
 
@@ -203,6 +218,19 @@ export default function App() {
       const result = await session.result;
       if (runRef.current !== run) return;
       const assessment = adaptResult(result, currentSentence);
+      if (assessment.overallScore > 80) {
+        setCompletedSentenceIds((prev) => {
+          if (prev.has(currentSentence.id)) return prev;
+          const next = new Set(prev);
+          next.add(currentSentence.id);
+          try {
+            localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify(Array.from(next)));
+          } catch {
+            // ignore storage quota errors
+          }
+          return next;
+        });
+      }
       setResultSentence({
         ...currentSentence,
         overallScore: assessment.overallScore,
@@ -234,6 +262,13 @@ export default function App() {
   };
 
   const handleAllowMicrophone = () => {
+    setSelectedDifficulty(null);
+    setCurrentView('difficulty');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectDifficulty = (difficulty: DifficultyLevel) => {
+    setSelectedDifficulty(difficulty);
     setCurrentView('sentences');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -241,25 +276,44 @@ export default function App() {
   const handleNavigateHome = () => {
     if (currentView === 'permission') return;
     handleRetry();
-    setCurrentView('sentences');
+    setSelectedDifficulty(null);
+    setCurrentView('difficulty');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackToSentences = () => {
+    handleRetry();
+    setCurrentView(selectedDifficulty ? 'sentences' : 'difficulty');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <div className="min-h-screen bg-[#131f24] flex flex-col font-sans text-white overflow-x-hidden">
-      <Header onNavigateHome={handleNavigateHome} />
+      {currentView !== 'permission' && <Header onNavigateHome={handleNavigateHome} />}
 
       <main className="flex-1 w-full px-6 sm:px-8">
         {currentView === 'permission' && (
           <MicrophonePermissionPage onAllow={handleAllowMicrophone} />
         )}
 
-        {currentView === 'sentences' && (
-          <SentenceOptionPage
-            sentences={sentences}
+        {currentView === 'difficulty' && (
+          <DifficultySelectionPage
             loading={sentencesLoading}
             error={sentencesError}
             onReload={loadSentences}
+            onSelectDifficulty={handleSelectDifficulty}
+          />
+        )}
+
+        {currentView === 'sentences' && selectedDifficulty && (
+          <SentenceOptionPage
+            difficulty={selectedDifficulty}
+            sentences={sentences}
+            completedIds={completedSentenceIds}
+            loading={sentencesLoading}
+            error={sentencesError}
+            onReload={loadSentences}
+            onBackToDifficulty={handleNavigateHome}
             onSelectSentence={handleSelectSentence}
           />
         )}
@@ -272,6 +326,7 @@ export default function App() {
             onStopRecording={handleStopRecording}
             onRetry={handleRetry}
             onAnalyze={handleAnalyze}
+            onBackToSentences={handleBackToSentences}
             transcript={transcript}
             audioBlobUrl={audioBlobUrl}
             recordedDuration={recordedDuration}
@@ -282,9 +337,10 @@ export default function App() {
         {currentView === 'results' && resultSentence && (
           <ResultSection
             sentence={resultSentence}
+            audioBlobUrl={audioBlobUrl}
             notes={resultNotes}
             onPracticeAgain={handlePracticeAgain}
-            onNavigateHome={handleNavigateHome}
+            onBackToSentences={handleBackToSentences}
           />
         )}
       </main>

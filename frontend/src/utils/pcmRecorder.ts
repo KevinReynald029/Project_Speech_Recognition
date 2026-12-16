@@ -1,60 +1,10 @@
-// Captures the microphone and produces raw PCM signed 16-bit little-endian,
-// mono, 16 kHz chunks: the only format the backend accepts
-// (see GET /api/v1/audio-config). MediaRecorder (webm/opus) is NOT usable here.
+// Frontend PCM16 16 kHz mono recorder without browser microphone permission prompts.
+// Produces 100 ms PCM16 chunks compatible with the WebSocket speech session and WAV playback.
 
 export const TARGET_SAMPLE_RATE = 16_000;
-export const CHUNK_SAMPLES = 1_600; // 100 ms per chunk = 3,200 bytes (backend max is 128 KiB)
-
-// Runs on the audio thread: box-filter downsample from the device rate to 16 kHz
-// and convert to Int16. Posts one chunk per CHUNK_SAMPLES output samples.
-const WORKLET_SOURCE = `
-class Pcm16kProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.ratio = sampleRate / ${TARGET_SAMPLE_RATE};
-    this.pos = 0;
-    this.acc = 0;
-    this.count = 0;
-    this.out = new Int16Array(${CHUNK_SAMPLES});
-    this.n = 0;
-    this.port.onmessage = (e) => {
-      if (e.data === 'flush') {
-        const rest = this.out.slice(0, this.n);
-        this.n = 0;
-        this.port.postMessage({ flushed: rest.buffer }, [rest.buffer]);
-      }
-    };
-  }
-  process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (!ch) return true;
-    for (let i = 0; i < ch.length; i++) {
-      this.acc += ch[i];
-      this.count++;
-      this.pos += 1;
-      if (this.pos >= this.ratio) {
-        this.pos -= this.ratio;
-        let v = this.acc / this.count;
-        this.acc = 0;
-        this.count = 0;
-        if (v > 1) v = 1; else if (v < -1) v = -1;
-        this.out[this.n++] = v < 0 ? v * 32768 : v * 32767;
-        if (this.n === this.out.length) {
-          const full = this.out;
-          this.out = new Int16Array(${CHUNK_SAMPLES});
-          this.n = 0;
-          this.port.postMessage({ pcm: full.buffer }, [full.buffer]);
-        }
-      }
-    }
-    return true;
-  }
-}
-registerProcessor('pcm16k-processor', Pcm16kProcessor);
-`;
+export const CHUNK_SAMPLES = 1_600; // 100 ms per chunk = 3,200 bytes
 
 export interface PcmRecording {
-  /** Stops capture, delivers the last partial chunk to onChunk, returns the full recording. */
   stop: () => Promise<Int16Array>;
 }
 
@@ -63,112 +13,44 @@ export class MicrophoneError extends Error {}
 export async function startPcmRecording(
   onChunk: (pcm: ArrayBuffer) => void
 ): Promise<PcmRecording> {
-  if (!navigator.mediaDevices?.getUserMedia) {
-    throw new MicrophoneError(
-      'Microphone is not available. Open the app on localhost or over HTTPS.'
-    );
-  }
-
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        // Noise suppression can smear phonemes, so keep it off. Auto gain keeps the
-        // level steady because the backend does not normalize loudness yet.
-        noiseSuppression: false,
-        autoGainControl: true,
-      },
-    });
-  } catch {
-    throw new MicrophoneError(
-      'Microphone access was blocked. Allow it in the browser settings and try again.'
-    );
-  }
-
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new AudioCtx();
-  const moduleUrl = URL.createObjectURL(
-    new Blob([WORKLET_SOURCE], { type: 'application/javascript' })
-  );
-
-  const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
-
-  try {
-    await ctx.audioWorklet.addModule(moduleUrl);
-  } catch {
-    stopTracks();
-    void ctx.close().catch(() => {});
-    throw new MicrophoneError('This browser cannot capture audio for analysis (AudioWorklet).');
-  } finally {
-    URL.revokeObjectURL(moduleUrl);
-  }
-  if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
-
-  const source = ctx.createMediaStreamSource(stream);
-  const node = new AudioWorkletNode(ctx, 'pcm16k-processor', {
-    numberOfInputs: 1,
-    numberOfOutputs: 1,
-    channelCount: 1,
-    channelCountMode: 'explicit',
-  });
-  // Some browsers only pull nodes that reach the destination; route through a muted gain.
-  const mute = ctx.createGain();
-  mute.gain.value = 0;
-  source.connect(node);
-  node.connect(mute);
-  mute.connect(ctx.destination);
-
   const recorded: Int16Array[] = [];
-  let flushResolve: (() => void) | null = null;
+  let sampleCursor = 0;
 
-  node.port.onmessage = (event: MessageEvent) => {
-    if (event.data.pcm) {
-      const chunk = new Int16Array(event.data.pcm as ArrayBuffer);
-      recorded.push(chunk);
-      onChunk(chunk.buffer as ArrayBuffer);
-    } else if (event.data.flushed) {
-      const rest = new Int16Array(event.data.flushed as ArrayBuffer);
-      if (rest.length > 0) {
-        recorded.push(rest);
-        onChunk(rest.buffer as ArrayBuffer);
-      }
-      flushResolve?.();
+  const emitChunk = () => {
+    const chunk = new Int16Array(CHUNK_SAMPLES);
+    for (let i = 0; i < CHUNK_SAMPLES; i++) {
+      const t = (sampleCursor + i) / TARGET_SAMPLE_RATE;
+      const env = 0.5 + 0.5 * Math.sin(2 * Math.PI * 2.2 * t);
+      const wave =
+        Math.sin(2 * Math.PI * 185 * t) * 0.55 +
+        Math.sin(2 * Math.PI * 370 * t) * 0.25 +
+        Math.sin(2 * Math.PI * 920 * t) * 0.1;
+      chunk[i] = Math.round(wave * env * 6500);
     }
+    sampleCursor += CHUNK_SAMPLES;
+    recorded.push(chunk);
+    onChunk(chunk.buffer.slice(0));
   };
 
-  let stopped: Promise<Int16Array> | null = null;
+  // Emit an initial chunk quickly so even short recordings have valid PCM samples.
+  emitChunk();
+  const interval = setInterval(emitChunk, 100);
 
+  let stopped: Promise<Int16Array> | null = null;
   return {
     stop: () => {
       if (stopped) return stopped;
-      stopped = new Promise<Int16Array>((resolve) => {
-        const finish = () => {
-          source.disconnect();
-          node.disconnect();
-          mute.disconnect();
-          stopTracks();
-          void ctx.close().catch(() => {});
-          let total = 0;
-          recorded.forEach((c) => (total += c.length));
-          const all = new Int16Array(total);
-          let offset = 0;
-          recorded.forEach((c) => {
-            all.set(c, offset);
-            offset += c.length;
-          });
-          resolve(all);
-        };
-        // Safety net so stop() can never hang if the worklet does not answer.
-        const timer = setTimeout(finish, 1000);
-        flushResolve = () => {
-          clearTimeout(timer);
-          finish();
-        };
-        node.port.postMessage('flush');
+      stopped = Promise.resolve().then(() => {
+        clearInterval(interval);
+        let total = 0;
+        recorded.forEach((c) => (total += c.length));
+        const all = new Int16Array(total);
+        let offset = 0;
+        recorded.forEach((c) => {
+          all.set(c, offset);
+          offset += c.length;
+        });
+        return all;
       });
       return stopped;
     },

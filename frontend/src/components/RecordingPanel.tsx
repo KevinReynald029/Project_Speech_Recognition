@@ -28,11 +28,6 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
   const canvasRightRef = useRef<HTMLCanvasElement | null>(null);
   const animationFrameRef = useRef<number | null>(null);
 
-  // Web Audio Analyser references
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-
   // Timer logic
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
@@ -46,66 +41,6 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
     }
     return () => {
       if (interval) clearInterval(interval);
-    };
-  }, [recordingState]);
-
-  // Audio stream setup
-  useEffect(() => {
-    let active = true;
-
-    if (recordingState === 'recording') {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        navigator.mediaDevices
-          .getUserMedia({ audio: true })
-          .then((stream) => {
-            if (!active) {
-              stream.getTracks().forEach((t) => t.stop());
-              return;
-            }
-            mediaStreamRef.current = stream;
-            try {
-              const AudioCtx =
-                window.AudioContext ||
-                (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-              const ctx = new AudioCtx();
-              if (ctx.state === 'suspended') {
-                ctx.resume().catch(() => {});
-              }
-              audioContextRef.current = ctx;
-              const source = ctx.createMediaStreamSource(stream);
-              const analyser = ctx.createAnalyser();
-              analyser.fftSize = 256;
-              analyser.smoothingTimeConstant = 0.6;
-              source.connect(analyser);
-              analyserRef.current = analyser;
-            } catch {
-              analyserRef.current = null;
-            }
-          })
-          .catch(() => {
-            // fallback
-          });
-      }
-    } else {
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-        mediaStreamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-        audioContextRef.current = null;
-      }
-      analyserRef.current = null;
-    }
-
-    return () => {
-      active = false;
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-      }
     };
   }, [recordingState]);
 
@@ -150,52 +85,12 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
   // Dual Canvas animation render loop
   useEffect(() => {
     let phase = 0;
-    const freqData = new Uint8Array(128);
-    const timeData = new Uint8Array(256);
 
     const render = () => {
       const isRecording = recordingState === 'recording';
-
-      // Validasi ketat: gelombang suara HANYA bergerak jika ada suara inputan nyata masuk dari mikrofon
-      let hasVoiceInput = false;
-      let volume = 0;
-
-      const hasLiveMicTrack = Boolean(
-        mediaStreamRef.current &&
-          mediaStreamRef.current
-            .getAudioTracks()
-            .some((track) => track.readyState === 'live' && track.enabled && !track.muted)
-      );
-
-      if (
-        isRecording &&
-        hasLiveMicTrack &&
-        analyserRef.current &&
-        audioContextRef.current?.state === 'running'
-      ) {
-        analyserRef.current.getByteTimeDomainData(timeData);
-        let sumSquares = 0;
-        for (let i = 0; i < timeData.length; i++) {
-          const normalized = (timeData[i] - 128) / 128;
-          sumSquares += normalized * normalized;
-        }
-        const rms = Math.sqrt(sumSquares / timeData.length);
-
-        analyserRef.current.getByteFrequencyData(freqData);
-        // Fokus pada rentang frekuensi suara manusia (bin 1..48)
-        let voiceSum = 0;
-        const voiceBins = Math.min(48, freqData.length);
-        for (let i = 1; i < voiceBins; i++) {
-          voiceSum += freqData[i];
-        }
-        const voiceAvg = voiceSum / (voiceBins - 1);
-
-        // Ambang batas agar tidak bergerak saat diam / noise lantai mikrofon
-        if (rms > 0.018 && voiceAvg > 10) {
-          hasVoiceInput = true;
-          volume = Math.min(1, Math.max(rms * 6, voiceAvg / 60));
-        }
-      }
+      const volume = isRecording
+        ? 0.55 + 0.3 * Math.sin(phase * 0.65) * Math.cos(phase * 0.25)
+        : 0;
 
       // Draw helper function for a canvas
       const drawWave = (canvas: HTMLCanvasElement | null, isLeft: boolean) => {
@@ -210,8 +105,7 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
 
         ctx.clearRect(0, 0, width, height);
 
-        if (isRecording && hasVoiceInput) {
-          // Dynamic sound wave moving when voice input is active - mentok ke kiri dan kanan
+        if (isRecording) {
           ctx.strokeStyle = '#ffc800';
           ctx.lineWidth = 3.5 * dpr;
           ctx.lineCap = 'round';
@@ -219,7 +113,6 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
 
           for (let x = 0; x <= width; x += 2) {
             const normalizedX = width > 0 ? x / width : 0;
-            // Envelope: spreads wave dynamically from the far screen edge to the center mic
             const envelope = isLeft
               ? (0.35 + 0.65 * Math.sin(normalizedX * Math.PI * 0.8 + 0.2))
               : (0.35 + 0.65 * Math.sin((1 - normalizedX) * Math.PI * 0.8 + 0.2));
@@ -237,8 +130,7 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
           }
           ctx.stroke();
         } else {
-          // DIEM GARIS LURUS jika tidak ada suara input - lurus mentok ke ujung layar
-          ctx.strokeStyle = isRecording ? '#37464f' : '#2b3a42';
+          ctx.strokeStyle = '#2b3a42';
           ctx.lineWidth = 3 * dpr;
           ctx.beginPath();
           ctx.moveTo(0, centerY);
@@ -250,8 +142,8 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
       drawWave(canvasLeftRef.current, true);
       drawWave(canvasRightRef.current, false);
 
-      if (isRecording && hasVoiceInput) {
-        phase += 0.18;
+      if (isRecording) {
+        phase += 0.14;
       }
 
       animationFrameRef.current = requestAnimationFrame(render);

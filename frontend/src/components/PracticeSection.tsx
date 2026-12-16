@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Volume2, ArrowRight, Loader2 } from 'lucide-react';
+import { Volume2, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react';
 import { PracticeSentence, RecordingState } from '../types';
 import { RecordingPanel } from './RecordingPanel';
 import { LiveTranscript } from './LiveTranscript';
@@ -12,6 +12,7 @@ interface PracticeSectionProps {
   onStopRecording: () => void;
   onRetry: () => void;
   onAnalyze: () => void;
+  onBackToSentences: () => void;
   transcript: string;
   audioBlobUrl: string | null;
   recordedDuration: number;
@@ -25,6 +26,7 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
   onStopRecording,
   onRetry,
   onAnalyze,
+  onBackToSentences,
   transcript,
   audioBlobUrl,
   recordedDuration,
@@ -42,7 +44,19 @@ export const PracticeSection: React.FC<PracticeSectionProps> = ({
   const isReadyToAnalyze = recordingState === 'recorded';
 
   return (
-    <div className="w-full py-5 sm:py-8 flex flex-col items-center gap-6 sm:gap-8">
+    <div className="w-full pt-1 pb-8 flex flex-col items-center gap-6 sm:gap-8">
+      {/* Top-left Back to Sentence Selection under PitchPerfect logo */}
+      <div className="w-full flex justify-start">
+        <button
+          type="button"
+          onClick={onBackToSentences}
+          className="inline-flex items-center gap-2 text-sm font-bold text-[#afbbcf] hover:text-white transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Sentence Selection</span>
+        </button>
+      </div>
+
       {/* 1. Target Sentence (Tengah Atas - Tanpa Box, Tanpa Label, Tanpa Tanda Petik, Ukuran Besar) */}
       <div className="max-w-4xl w-full text-center flex items-center justify-center gap-3 sm:gap-4 px-4">
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-tight">
