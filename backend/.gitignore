@@ -9,7 +9,10 @@ dist/
 .ipynb_checkpoints/
 .cache/
 cache/
-runtime/
+runtime/*
+!runtime/
+!runtime/acoustic-assets/
+!runtime/acoustic-assets/**
 data/
 handoff/wav16k/
 WAVE/
